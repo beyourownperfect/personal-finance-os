@@ -57,6 +57,7 @@ export const AddRecordSheet: React.FC = () => {
   const [method, setMethod] = useState<InterestMethod>('reducing');
   const [accType, setAccType] = useState<AccountType>('savings');
   const [dayOfMonth, setDayOfMonth] = useState('5');
+  const [totalTenure, setTotalTenure] = useState('');
   const [tenure, setTenure] = useState('');
   const [date1, setDate1] = useState(today);
   const [date2, setDate2] = useState(addDays(today, 20));
@@ -104,13 +105,42 @@ export const AddRecordSheet: React.FC = () => {
         setRate(existing.interestRate || '');
         setMethod(existing.interestMethod);
         setDayOfMonth(String(existing.emiDueDay || 5));
-        setTenure(existing.remainingInstalments ? String(existing.remainingInstalments) : '');
+        setTotalTenure(existing.totalTenureMonths ? String(existing.totalTenureMonths) : '');
+        setTenure(existing.remainingInstalments !== undefined ? String(existing.remainingInstalments) : '');
         setDate1(existing.startDate || '');
         setConfirmed(existing.scheduleConfirmed);
         setNotes(existing.notes || '');
       }
     }
-  }, [addModal.open, kind, addModal.prefillId, today, data.accounts, data.creditCards, data.loans]);
+    if (kind === 'credit_card' && addModal.prefillId) {
+      const existing = data.creditCards.find((c) => c.id === addModal.prefillId);
+      if (existing) {
+        setName(existing.name);
+        setProvider(existing.bankName);
+        setAmount(existing.totalOutstanding);
+        setAmount2(existing.statementBalance || '');
+        setAmount3(existing.minimumDue || '');
+        setDayOfMonth(String(existing.dueDay || 31));
+        setDate2(existing.nextDueDate || '');
+        setConfirmed(existing.scheduleConfirmed);
+        setNotes(existing.notes || '');
+      }
+    }
+
+    if (kind === 'recurring' && addModal.prefillId) {
+      const existing = data.recurring.find((r) => r.id === addModal.prefillId);
+      if (existing) {
+        setName(existing.name);
+        setTxnType(existing.kind);
+        setAmount(existing.amount);
+        setCategory(existing.category);
+        setDayOfMonth(String(existing.dayOfMonth));
+        setDate2(existing.nextDueDate);
+        setConfirmed(existing.confirmed);
+        setNotes(existing.notes || '');
+      }
+    }
+  }, [addModal.open, kind, addModal.prefillId, today, data.accounts, data.creditCards, data.loans, data.recurring]);
 
   // Live preview for Add/Edit Loan (spec 4.8!)
   const loanPreview = useMemo(() => {
@@ -185,7 +215,8 @@ export const AddRecordSheet: React.FC = () => {
           interestRate: rate || undefined,
           interestMethod: method,
           emiDueDay: Math.min(31, Math.max(1, Number(dayOfMonth) || 5)),
-          remainingInstalments: tenure ? Number(tenure) : undefined,
+          totalTenureMonths: totalTenure ? Number(totalTenure) : undefined,
+          remainingInstalments: tenure !== '' ? Number(tenure) : undefined,
           startDate: date1 || undefined,
           status: existing?.status ?? 'active',
           scheduleConfirmed: confirmed,
@@ -202,7 +233,9 @@ export const AddRecordSheet: React.FC = () => {
     if (kind === 'credit_card') {
       if (!name.trim()) return setError('Enter a card name.');
       if (!amount) return setError('Enter total outstanding balance.');
+      const existing = addModal.prefillId ? data.creditCards.find((c) => c.id === addModal.prefillId) : undefined;
       const id = saveCreditCard({
+        id: existing?.id,
         name: name.trim(),
         bankName: provider.trim() || 'Bank',
         totalOutstanding: amount,
@@ -210,7 +243,7 @@ export const AddRecordSheet: React.FC = () => {
         minimumDue: amount3 || undefined,
         dueDay: Number(dayOfMonth) || undefined,
         nextDueDate: date2 || undefined,
-        scheduleConfirmed: Boolean(amount2),
+        scheduleConfirmed: Boolean(amount2) || Boolean(amount3),
         currency,
         notes: notes.trim() || undefined,
       });
@@ -306,8 +339,10 @@ export const AddRecordSheet: React.FC = () => {
 
     if (kind === 'recurring') {
       if (!name.trim()) return setError('Enter a name (e.g. Monthly Salary, Rent).');
-      if (!amount || D(amount).lte(0)) return setError('Enter an amount.');
+      if (!amount || D(amount).lt(0)) return setError('Enter a valid amount.');
+      const existing = addModal.prefillId ? data.recurring.find((r) => r.id === addModal.prefillId) : undefined;
       saveRecurring({
+        id: existing?.id,
         name: name.trim(),
         kind: txnType === 'income' ? 'income' : 'expense',
         amount,
@@ -420,15 +455,23 @@ export const AddRecordSheet: React.FC = () => {
                   <input value={dayOfMonth} onChange={(e) => setDayOfMonth(e.target.value)} inputMode="numeric" placeholder="5" className="w-full h-11 px-3 rounded-ctrl border border-line bg-surface text-sm text-ink tabular-nums" />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1">Original principal</label>
                   <AmountInput value={amount3} onChange={setAmount3} currencySymbol={sym} placeholder="Optional" />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-muted mb-1">Remaining instalments</label>
-                  <input value={tenure} onChange={(e) => setTenure(e.target.value)} inputMode="numeric" placeholder="Optional" className="w-full h-11 px-3 rounded-ctrl border border-line bg-surface text-sm text-ink tabular-nums" />
+                  <label className="block text-xs font-medium text-muted mb-1">Total tenure (months)</label>
+                  <input value={totalTenure} onChange={(e) => setTotalTenure(e.target.value)} inputMode="numeric" placeholder="e.g. 36" className="w-full h-11 px-3 rounded-ctrl border border-line bg-surface text-sm text-ink tabular-nums" />
                 </div>
+                <div>
+                  <label className="block text-xs font-medium text-muted mb-1">EMIs remaining</label>
+                  <input value={tenure} onChange={(e) => setTenure(e.target.value)} inputMode="numeric" placeholder="e.g. 36" className="w-full h-11 px-3 rounded-ctrl border border-line bg-surface text-sm text-ink tabular-nums" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">First / next EMI start date</label>
+                <input type="date" value={date1} onChange={(e) => setDate1(e.target.value)} className="w-full h-11 px-3 rounded-ctrl border border-line bg-surface text-sm text-ink" />
               </div>
               <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
                 <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="rounded" />

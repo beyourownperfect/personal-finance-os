@@ -112,6 +112,18 @@ export function dueDateForMonth(ym: string, dayOfMonth: number): string {
   return toISODate(y, m, clamped);
 }
 
+/**
+ * If payday (e.g. 28th) falls on Saturday or Sunday, shifts to the preceding Friday.
+ */
+export function paydayForMonth(ym: string, dayOfMonth = 28): string {
+  const raw = dueDateForMonth(ym, dayOfMonth);
+  const { y, m, d } = parseISODate(raw);
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Sun, 6=Sat
+  if (dow === 6) return addDays(raw, -1);
+  if (dow === 0) return addDays(raw, -2);
+  return raw;
+}
+
 export function nextOccurrenceFromDay(fromISO: string, dayOfMonth: number): string {
   const { y, m, d } = parseISODate(fromISO);
   const thisMonthDay = Math.min(Math.max(1, dayOfMonth), daysInMonth(y, m));

@@ -224,16 +224,23 @@ export const CashFlowView: React.FC = () => {
                     {r.kind} · Day {r.dayOfMonth} each month · {r.category}
                   </p>
                 </div>
-                <div className="flex items-center gap-3 shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
                   <span className={`font-display text-lg font-bold tabular-nums ${r.kind === 'income' ? 'text-paid' : 'text-ink'}`}>
                     {formatMoney(r.amount, { currency: r.currency, locale, privacy })}
                   </span>
                   <button
                     type="button"
-                    onClick={() => toggleRecurringConfirmed(r.id)}
+                    onClick={() => openAddModal('recurring', r.id)}
                     className="h-9 px-3 rounded-ctrl border border-line bg-surface text-xs font-medium text-ink hover:bg-elevated"
                   >
-                    {r.confirmed ? 'Mark unconfirmed' : 'Confirm'}
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleRecurringConfirmed(r.id)}
+                    className="h-9 px-3 rounded-ctrl border border-line bg-surface text-xs font-medium text-muted hover:text-ink hover:bg-elevated"
+                  >
+                    {r.confirmed ? 'Unconfirm' : 'Confirm'}
                   </button>
                 </div>
               </div>

@@ -21,6 +21,7 @@ import {
   dueDateForMonth,
   monthKey,
   nextOccurrenceFromDay,
+  paydayForMonth,
   shiftMonthKey,
 } from '../dates';
 import { addMoney, clampMinZero, D, subMoney, toMoneyString } from './money';
@@ -132,8 +133,8 @@ export function projectLoan(
   }
 
   let balance = D(loan.currentOutstanding);
-  const annualRate = hasRate ? D(loan.interestRate) : new Decimal(0);
-  const monthlyRate = loan.interestMethod === 'flat' ? new Decimal(0) : annualRate.div(1200);
+  let annualRate = hasRate ? D(loan.interestRate) : new Decimal(0);
+  let monthlyRate = loan.interestMethod === 'flat' ? new Decimal(0) : annualRate.div(1200);
   const baseEmi = extraParams?.newEmi && D(extraParams.newEmi).gt(0)
     ? D(extraParams.newEmi)
     : hasEmi
@@ -142,11 +143,33 @@ export function projectLoan(
         ? D(calculateEMI(balance, annualRate, loan.remainingInstalments))
         : new Decimal(0);
 
-  if (!hasRate) {
+  // If rate is missing but balance, EMI, and remainingInstalments are known and EMI*n > balance,
+  // solve implied monthly reducing rate via bisection so schedule length matches remainingInstalments.
+  let impliedRatePercent: string | null = null;
+  if (!hasRate && loan.interestMethod !== 'flat' && hasEmi && loan.remainingInstalments && loan.remainingInstalments > 0) {
+    const n = loan.remainingInstalments;
+    if (baseEmi.mul(n).gt(balance.mul('1.01'))) {
+      let lo = new Decimal(0);
+      let hi = new Decimal('0.08'); // up to 96% p.a.
+      for (let iter = 0; iter < 40; iter++) {
+        const mid = lo.plus(hi).div(2);
+        const f = mid.plus(1).pow(n);
+        const testEmi = balance.mul(mid).mul(f).div(f.minus(1));
+        if (testEmi.lt(baseEmi)) lo = mid;
+        else hi = mid;
+      }
+      monthlyRate = lo.plus(hi).div(2);
+      annualRate = monthlyRate.mul(1200);
+      impliedRatePercent = annualRate.toFixed(2);
+      assumptions.push(`Interest rate not entered — implied ≈ ${impliedRatePercent}% p.a. reducing from ₹${D(balance).toFixed(0)} over ${n} EMIs of ₹${D(baseEmi).toFixed(0)}.`);
+    }
+  }
+
+  if (!hasRate && !impliedRatePercent) {
     assumptions.push('Interest rate not entered — remaining payoff assumes 0% interest (principal only).');
   } else if (loan.interestMethod === 'flat') {
     assumptions.push('Flat interest method entered — schedule treats remaining balance with zero monthly compounding.');
-  } else {
+  } else if (hasRate) {
     assumptions.push(`Assumes constant ${D(loan.interestRate).toFixed(2)}% p.a. reducing balance interest.`);
   }
 
@@ -183,7 +206,7 @@ export function projectLoan(
     assumptions.push('One-time extra reduces monthly EMI while keeping tenure fixed.');
   }
 
-  // Build upcoming schedule starting from next due date (or this month if unpaid & due day >= 1)
+  // Build upcoming schedule starting from next due date (or loan.startDate if in the future)
   const currentYm = monthKey(today);
   const dueDay = loan.emiDueDay ?? 5;
   const thisMonthDue = dueDateForMonth(currentYm, dueDay);
@@ -191,10 +214,14 @@ export function projectLoan(
     .filter((p) => monthKey(p.paymentDate) === currentYm && p.kind !== 'extra_principal')
     .reduce((acc, p) => acc.plus(D(p.amount)), new Decimal(0));
 
-  const startDate =
+  let startDate =
     paidThisMonth.gte(baseEmi.mul(0.95))
       ? addMonths(thisMonthDue, 1, dueDay)
       : thisMonthDue;
+
+  if (loan.startDate && loan.startDate > startDate) {
+    startDate = loan.startDate;
+  }
 
   const schedule: LoanScheduleRow[] = [];
   let totalInterest = new Decimal(0);
@@ -280,7 +307,7 @@ export function projectLoan(
     currentBalance: toMoneyString(loan.currentOutstanding!),
     emi: toMoneyString(effectiveEmi),
     remainingMonths: schedule.length,
-    estimatedInterestRemaining: hasRate && loan.interestMethod !== 'flat' ? toMoneyString(totalInterest) : null,
+    estimatedInterestRemaining: (hasRate || impliedRatePercent) && loan.interestMethod !== 'flat' ? toMoneyString(totalInterest) : null,
     totalRemainingRepayment: toMoneyString(totalPaidOut),
     expectedClosureDate: schedule.length > 0 ? schedule[schedule.length - 1].dueDate : today,
     isEstimate: true,
@@ -605,7 +632,10 @@ export function buildExpectedIncomeEvents(
     if (!rec.active || rec.kind !== 'income') continue;
     if (enabledIds && !enabledIds.has(rec.id)) continue;
     for (const ym of months) {
-      const date = dueDateForMonth(ym, rec.dayOfMonth);
+      const date =
+        rec.category === 'Salary'
+          ? paydayForMonth(ym, rec.dayOfMonth)
+          : dueDateForMonth(ym, rec.dayOfMonth);
       if (date < fromISO || date > toISO) continue;
       if (rec.nextDueDate && date < rec.nextDueDate) continue;
       events.push({

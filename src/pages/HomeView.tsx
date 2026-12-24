@@ -31,6 +31,7 @@ export const HomeView: React.FC = () => {
     data,
     today,
     openRecordPayment,
+    openAddModal,
     setTab,
     setOverlay,
     updateSettings,
@@ -96,22 +97,69 @@ export const HomeView: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-8">
-      {/* Customise button */}
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-muted">
-          {runway.horizonReason} · Ends {formatShortDate(runway.horizonEndDate)}
-        </p>
-        <button
-          type="button"
-          onClick={() => setCustomising((v) => !v)}
-          className={`h-8 px-2.5 rounded-ctrl border text-xs font-medium inline-flex items-center gap-1.5 transition no-print ${
-            customising ? 'border-water bg-water-soft text-water' : 'border-line bg-surface text-muted hover:text-ink'
-          }`}
-        >
-          <SlidersHorizontal className="w-3.5 h-3.5" />
-          Customise
-        </button>
+      {/* Quick Entry Action Strip + Payday Cycle Fresh Start */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-1 no-print">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openAddModal('transaction')}
+            className="h-9 px-3 rounded-ctrl border border-paid/40 bg-paid-soft text-paid text-xs font-semibold hover:opacity-90 transition"
+          >
+            ＋ Income / Expense
+          </button>
+          <button
+            type="button"
+            onClick={() => openRecordPayment()}
+            className="h-9 px-3 rounded-ctrl bg-water text-white text-xs font-semibold hover:opacity-90 transition"
+          >
+            Record debt payment
+          </button>
+          <button
+            type="button"
+            onClick={() => openAddModal('menu')}
+            className="h-9 px-3 rounded-ctrl border border-line bg-surface text-ink text-xs font-semibold hover:bg-elevated transition"
+          >
+            ＋ Loan / Card / Account
+          </button>
+        </div>
+        <div className="flex items-center gap-2">
+          <p className="text-xs text-muted hidden md:block">
+            {runway.horizonReason} · Ends {formatShortDate(runway.horizonEndDate)}
+          </p>
+          <button
+            type="button"
+            onClick={() => setCustomising((v) => !v)}
+            className={`h-8 px-2.5 rounded-ctrl border text-xs font-medium inline-flex items-center gap-1.5 transition ${
+              customising ? 'border-water bg-water-soft text-water' : 'border-line bg-surface text-muted hover:text-ink'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Customise
+          </button>
+        </div>
       </div>
+
+      {/* Payday Fresh Start Cycle strip (if salary schedule exists) */}
+      {(() => {
+        const sal = data.recurring.find((r) => r.active && r.kind === 'income');
+        if (!sal) return null;
+        return (
+          <div className="px-4 py-2.5 rounded-panel border border-paid/25 bg-paid-soft/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-ink">
+              <strong className="text-paid">Fresh-start pay cycle:</strong> {sal.name} on the{' '}
+              <strong>{sal.dayOfMonth}th</strong> (shifts to Friday on weekends) ·{' '}
+              {formatMoney(sal.amount, { currency, locale, privacy })}
+            </span>
+            <button
+              type="button"
+              onClick={() => openAddModal('recurring', sal.id)}
+              className="text-paid font-semibold underline underline-offset-2 hover:opacity-80"
+            >
+              Edit salary schedule
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Inline Dashboard Customiser */}
       {customising && (

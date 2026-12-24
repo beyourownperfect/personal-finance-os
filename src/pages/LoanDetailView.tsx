@@ -83,11 +83,10 @@ export const LoanDetailView: React.FC<{ loanId: string }> = ({ loanId }) => {
     .filter((p) => !p.isVoided && p.status !== 'failed')
     .reduce((acc, p) => acc.plus(D(p.amount)), D(0));
 
-  // Build Instalment Tiles (paid count + remaining schedule rows)
-  const totalTiles = loan.totalTenureMonths || (loan.remainingInstalments ?? proj.schedule.length);
-  const paidTiles = loan.status === 'closed'
-    ? totalTiles
-    : Math.max(0, totalTiles - (proj.remainingMonths ?? loan.remainingInstalments ?? 0));
+  // Build Instalment Tiles (prefer explicit remainingInstalments so 0-rate fallback never fakes paid EMIs)
+  const remainingCount = loan.status === 'closed' ? 0 : (loan.remainingInstalments ?? proj.remainingMonths ?? 0);
+  const totalTiles = loan.totalTenureMonths || remainingCount;
+  const paidTiles = loan.status === 'closed' ? totalTiles : Math.max(0, totalTiles - remainingCount);
 
   return (
     <div className="space-y-6 pb-20 sm:pb-10">

@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ArrowLeft, Plus } from 'lucide-react';
+import { ArrowLeft, Edit3, Plus } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { getCreditCardMetrics } from '../lib/finance/engine';
 import { formatDateWithYear, formatShortDate } from '../lib/dates';
@@ -61,6 +61,13 @@ export const CreditCardDetailView: React.FC<{ cardId: string }> = ({ cardId }) =
           <h1 className="font-display text-3xl sm:text-4xl font-bold text-ink mt-1">{card.name}</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openAddModal('credit_card', card.id)}
+            className="h-10 px-3 rounded-ctrl border border-line bg-surface text-xs font-semibold text-ink inline-flex items-center gap-1.5 hover:bg-elevated"
+          >
+            <Edit3 className="w-3.5 h-3.5" /> Edit card
+          </button>
           <button
             type="button"
             onClick={() => openAddModal('statement', card.id)}
