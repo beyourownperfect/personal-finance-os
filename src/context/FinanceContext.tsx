@@ -20,6 +20,7 @@ import {
   createEmptyAppData,
   generateId,
   loadAppData,
+  mergeDefaults,
   saveAppData,
 } from '../lib/storage/repository';
 import { buildSampleData } from '../lib/storage/sampleData';
@@ -289,9 +290,10 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const replaceAppData = useCallback(
     (newData: AppData, reason = 'Restored from backup') => {
+      const merged = mergeDefaults(newData);
       setData({
-        ...newData,
-        auditLog: appendAudit(newData, 'restore', 'backup', 'restore', reason),
+        ...merged,
+        auditLog: appendAudit(merged, 'restore', 'backup', 'restore', reason),
       });
       setOverlay(null);
       setTab('home');

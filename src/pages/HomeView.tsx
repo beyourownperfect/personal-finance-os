@@ -92,7 +92,7 @@ export const HomeView: React.FC = () => {
   }, [data, today, bankTotal]);
 
   const widgets = useMemo(
-    () => [...data.settings.widgets].sort((a, b) => a.order - b.order),
+    () => [...(data.settings.widgets ?? [])].sort((a, b) => a.order - b.order),
     [data.settings.widgets]
   );
 

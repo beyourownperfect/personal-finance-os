@@ -108,7 +108,7 @@ export async function loadAppData(): Promise<AppData> {
   return createEmptyAppData();
 }
 
-function mergeDefaults(loaded: AppData): AppData {
+export function mergeDefaults(loaded: AppData): AppData {
   const base = createEmptyAppData();
   return {
     ...base,
