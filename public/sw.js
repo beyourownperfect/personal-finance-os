@@ -1,4 +1,4 @@
-const CACHE_NAME = 'finance-os-v1';
+const CACHE_NAME = 'finance-os-v2';
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {
