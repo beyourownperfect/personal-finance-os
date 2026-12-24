@@ -21,7 +21,7 @@ const STARTERS: { kind: AddModalKind; title: string; hint: string; icon: React.R
 ];
 
 export const FirstRunView: React.FC = () => {
-  const { openAddModal, loadDemoSample, replaceAppData, showToast } = useFinance();
+  const { openAddModal, loadDemoSample, replaceAppData, showToast, setOverlay } = useFinance();
   const fileRef = useRef<HTMLInputElement>(null);
 
   const handleRestore = (file?: File) => {
@@ -95,6 +95,16 @@ export const FirstRunView: React.FC = () => {
           className="hidden"
           onChange={(e) => handleRestore(e.target.files?.[0])}
         />
+
+        <span className="text-line">·</span>
+
+        <button
+          type="button"
+          onClick={() => setOverlay({ type: 'sync' })}
+          className="inline-flex items-center gap-1.5 text-water font-semibold hover:opacity-80 underline underline-offset-4"
+        >
+          Sign in to sync
+        </button>
 
         <span className="text-line">·</span>
 

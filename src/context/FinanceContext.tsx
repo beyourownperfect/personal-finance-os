@@ -23,6 +23,13 @@ import {
   mergeDefaults,
   saveAppData,
 } from '../lib/storage/repository';
+import {
+  fetchCloudSnapshot,
+  getSupabase,
+  pushCloudSnapshot,
+  subscribeToCloudSnapshot,
+  type CloudSnapshot,
+} from '../lib/sync/supabaseClient';
 import { buildSampleData } from '../lib/storage/sampleData';
 import { todayISO } from '../lib/dates';
 import { addMoney, D, subMoney, toMoneyString } from '../lib/finance/money';
@@ -86,6 +93,18 @@ interface FinanceContextValue {
   closeAddModal: () => void;
   searchOpen: boolean;
   setSearchOpen: (open: boolean) => void;
+  // Cloud multi-device sync (Supabase Auth + RLS + Realtime)
+  cloudUser: { id: string; email: string } | null;
+  cloudStatus: 'disconnected' | 'syncing' | 'synced' | 'offline' | 'conflict' | 'error';
+  cloudVersion: number | null;
+  cloudLastSyncedAt: string | null;
+  cloudError: string | null;
+  cloudConflict: CloudSnapshot | null;
+  signInCloud: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  signUpCloud: (email: string, password: string) => Promise<{ ok: boolean; error?: string; needsConfirm?: boolean }>;
+  signOutCloud: () => Promise<void>;
+  syncNow: () => Promise<void>;
+  resolveCloudConflict: (choice: 'keep_local' | 'use_cloud') => Promise<void>;
   // Mutations
   updateSettings: (patch: Partial<AppSettings>) => void;
   loadDemoSample: () => void;
@@ -140,6 +159,26 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     kind: 'menu',
   });
   const [searchOpen, setSearchOpen] = useState(false);
+
+  // Cloud sync state
+  const [cloudUser, setCloudUser] = useState<{ id: string; email: string } | null>(null);
+  const [cloudStatus, setCloudStatus] = useState<
+    'disconnected' | 'syncing' | 'synced' | 'offline' | 'conflict' | 'error'
+  >('disconnected');
+  const [cloudVersion, setCloudVersion] = useState<number | null>(() => {
+    try {
+      const v = localStorage.getItem('pfos_cloud_version');
+      return v ? Number(v) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [cloudLastSyncedAt, setCloudLastSyncedAt] = useState<string | null>(null);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudConflict, setCloudConflict] = useState<CloudSnapshot | null>(null);
+  const suppressNextPushRef = useRef(false);
+  const cloudVersionRef = useRef<number | null>(cloudVersion);
+  cloudVersionRef.current = cloudVersion;
 
   const today = useMemo(() => todayISO(data.settings.timezone), [data.settings.timezone]);
 
@@ -257,13 +296,230 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   ];
 
   const syncState: SyncBadgeState = useMemo(() => {
+    if (cloudStatus === 'conflict' || cloudStatus === 'error') return 'attention';
+    if (cloudStatus === 'syncing') return 'waiting';
+    if (cloudStatus === 'synced') return 'saved';
     const conflicts = data.syncQueue.some((i) => i.status === 'conflict' || i.status === 'failed');
     if (conflicts) return 'attention';
     const waiting = data.syncQueue.some((i) => i.status === 'queued');
     if (waiting) return 'waiting';
     if (!isOnline || saveStatus === 'local-only') return 'local';
     return 'saved';
-  }, [data.syncQueue, isOnline, saveStatus]);
+  }, [cloudStatus, data.syncQueue, isOnline, saveStatus]);
+
+  const setPersistedCloudVersion = useCallback((v: number | null) => {
+    cloudVersionRef.current = v;
+    setCloudVersion(v);
+    try {
+      if (v === null) localStorage.removeItem('pfos_cloud_version');
+      else localStorage.setItem('pfos_cloud_version', String(v));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const hasLocalRecords = (d: AppData) =>
+    d.accounts.length > 0 || d.loans.length > 0 || d.creditCards.length > 0 || d.payLater.length > 0 || d.transactions.length > 0;
+
+  const pullOrPushInitial = useCallback(
+    async (userId: string, localSnapshot: AppData) => {
+      if (!navigator.onLine) {
+        setCloudStatus('offline');
+        return;
+      }
+      setCloudStatus('syncing');
+      setCloudError(null);
+      try {
+        const remote = await fetchCloudSnapshot(userId);
+        if (!remote) {
+          // First device ever — push local data to cloud
+          const res = await pushCloudSnapshot(userId, localSnapshot, 0, true);
+          if (res.status === 'ok') {
+            setPersistedCloudVersion(res.version);
+            setCloudLastSyncedAt(res.updatedAt);
+            setCloudStatus('synced');
+          } else if (res.status === 'error') {
+            setCloudError(res.message);
+            setCloudStatus('error');
+          }
+          return;
+        }
+
+        const localHasData = hasLocalRecords(localSnapshot);
+        const storedVer = cloudVersionRef.current;
+
+        if (!localHasData || (storedVer !== null && remote.version > storedVer)) {
+          // Apply cloud snapshot safely without triggering a bounce-push
+          suppressNextPushRef.current = true;
+          setData(mergeDefaults(remote.payload));
+          setPersistedCloudVersion(remote.version);
+          setCloudLastSyncedAt(remote.updatedAt);
+          setCloudConflict(null);
+          setCloudStatus('synced');
+          showToast({ text: 'Synced from cloud', subtext: `Latest from ${remote.deviceLabel}` });
+        } else if (storedVer === null && localHasData) {
+          // Both this device and cloud have data with no prior link -> ask user side-by-side
+          setCloudConflict(remote);
+          setCloudStatus('conflict');
+        } else {
+          setCloudLastSyncedAt(remote.updatedAt);
+          setCloudStatus('synced');
+        }
+      } catch (err) {
+        setCloudError(err instanceof Error ? err.message : 'Sync error');
+        setCloudStatus('error');
+      }
+    },
+    [setPersistedCloudVersion, showToast]
+  );
+
+  // Restore Supabase session once hydrated
+  useEffect(() => {
+    if (!hydrated) return;
+    const sb = getSupabase();
+    sb.auth.getSession().then(({ data: s }) => {
+      const u = s.session?.user;
+      if (u?.id && u.email) {
+        setCloudUser({ id: u.id, email: u.email });
+        pullOrPushInitial(u.id, data);
+      }
+    });
+    const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
+      const u = session?.user;
+      if (u?.id && u.email) {
+        setCloudUser({ id: u.id, email: u.email });
+      } else {
+        setCloudUser(null);
+        setCloudStatus('disconnected');
+        setCloudConflict(null);
+      }
+    });
+    return () => {
+      sub.subscription.unsubscribe();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated]);
+
+  // Realtime subscription to cloud updates from other devices
+  useEffect(() => {
+    if (!cloudUser) return;
+    const channel = subscribeToCloudSnapshot(cloudUser.id, (remote) => {
+      const curVer = cloudVersionRef.current ?? 0;
+      if (remote.version > curVer) {
+        suppressNextPushRef.current = true;
+        setData(mergeDefaults(remote.payload));
+        setPersistedCloudVersion(remote.version);
+        setCloudLastSyncedAt(remote.updatedAt);
+        setCloudConflict(null);
+        setCloudStatus('synced');
+        showToast({ text: 'Live update received', subtext: `Synced from ${remote.deviceLabel}` });
+      }
+    });
+    return () => {
+      getSupabase().removeChannel(channel);
+    };
+  }, [cloudUser, setPersistedCloudVersion, showToast]);
+
+  // Debounced auto-push whenever local data changes while signed in
+  useEffect(() => {
+    if (!hydrated || !cloudUser) return;
+    if (suppressNextPushRef.current) {
+      suppressNextPushRef.current = false;
+      return;
+    }
+    if (!isOnline) {
+      setCloudStatus('offline');
+      return;
+    }
+    if (cloudStatus === 'conflict') return;
+
+    const timer = window.setTimeout(async () => {
+      setCloudStatus('syncing');
+      const res = await pushCloudSnapshot(cloudUser.id, data, cloudVersionRef.current);
+      if (res.status === 'ok') {
+        setPersistedCloudVersion(res.version);
+        setCloudLastSyncedAt(res.updatedAt);
+        setCloudError(null);
+        setCloudStatus('synced');
+      } else if (res.status === 'conflict') {
+        setCloudConflict(res.remote);
+        setCloudStatus('conflict');
+      } else {
+        setCloudError(res.message);
+        setCloudStatus('error');
+      }
+    }, 1500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, cloudUser, isOnline, hydrated]);
+
+  const signInCloud = useCallback(
+    async (email: string, password: string) => {
+      const { data: res, error } = await getSupabase().auth.signInWithPassword({ email, password });
+      if (error || !res.user) return { ok: false, error: error?.message || 'Sign-in failed' };
+      setCloudUser({ id: res.user.id, email: res.user.email || email });
+      await pullOrPushInitial(res.user.id, data);
+      return { ok: true };
+    },
+    [data, pullOrPushInitial]
+  );
+
+  const signUpCloud = useCallback(
+    async (email: string, password: string) => {
+      const { data: res, error } = await getSupabase().auth.signUp({ email, password });
+      if (error) return { ok: false, error: error.message };
+      if (res.session?.user) {
+        setCloudUser({ id: res.session.user.id, email: res.session.user.email || email });
+        await pullOrPushInitial(res.session.user.id, data);
+        return { ok: true, needsConfirm: false };
+      }
+      return { ok: true, needsConfirm: true };
+    },
+    [data, pullOrPushInitial]
+  );
+
+  const signOutCloud = useCallback(async () => {
+    await getSupabase().auth.signOut();
+    setCloudUser(null);
+    setCloudStatus('disconnected');
+    setCloudConflict(null);
+    setPersistedCloudVersion(null);
+    showToast({ text: 'Signed out of cloud sync', subtext: 'Your local data stays on this device.' });
+  }, [setPersistedCloudVersion, showToast]);
+
+  const syncNow = useCallback(async () => {
+    if (!cloudUser) return;
+    await pullOrPushInitial(cloudUser.id, data);
+  }, [cloudUser, data, pullOrPushInitial]);
+
+  const resolveCloudConflict = useCallback(
+    async (choice: 'keep_local' | 'use_cloud') => {
+      if (!cloudUser || !cloudConflict) return;
+      if (choice === 'use_cloud') {
+        suppressNextPushRef.current = true;
+        setData(mergeDefaults(cloudConflict.payload));
+        setPersistedCloudVersion(cloudConflict.version);
+        setCloudLastSyncedAt(cloudConflict.updatedAt);
+        setCloudConflict(null);
+        setCloudStatus('synced');
+        showToast({ text: 'Cloud version loaded', subtext: `Synced from ${cloudConflict.deviceLabel}` });
+      } else {
+        setCloudStatus('syncing');
+        const res = await pushCloudSnapshot(cloudUser.id, data, cloudConflict.version, true);
+        if (res.status === 'ok') {
+          setPersistedCloudVersion(res.version);
+          setCloudLastSyncedAt(res.updatedAt);
+          setCloudConflict(null);
+          setCloudStatus('synced');
+          showToast({ text: 'This device kept & uploaded to cloud' });
+        } else if (res.status === 'error') {
+          setCloudError(res.message);
+          setCloudStatus('error');
+        }
+      }
+    },
+    [cloudUser, cloudConflict, data, setPersistedCloudVersion, showToast]
+  );
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setData((prev) => ({
@@ -947,6 +1203,17 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     closeAddModal: () => setAddModal((m) => ({ ...m, open: false })),
     searchOpen,
     setSearchOpen,
+    cloudUser,
+    cloudStatus,
+    cloudVersion,
+    cloudLastSyncedAt,
+    cloudError,
+    cloudConflict,
+    signInCloud,
+    signUpCloud,
+    signOutCloud,
+    syncNow,
+    resolveCloudConflict,
     updateSettings,
     loadDemoSample,
     resetAllData,

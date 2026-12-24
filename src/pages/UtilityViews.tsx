@@ -227,37 +227,211 @@ export const DocumentsView: React.FC = () => {
 
 /* ---------- 4.19 SYNC CENTRE ---------- */
 export const SyncCentreView: React.FC = () => {
-  const { data, isOnline, syncState, setOverlay, resolveSyncItem } = useFinance();
+  const {
+    data,
+    isOnline,
+    syncState,
+    setOverlay,
+    resolveSyncItem,
+    cloudUser,
+    cloudStatus,
+    cloudVersion,
+    cloudLastSyncedAt,
+    cloudError,
+    cloudConflict,
+    signInCloud,
+    signUpCloud,
+    signOutCloud,
+    syncNow,
+    resolveCloudConflict,
+  } = useFinance();
+
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authMsg, setAuthMsg] = useState('');
+
+  const handleAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthBusy(true);
+    setAuthMsg('');
+    if (authMode === 'signin') {
+      const res = await signInCloud(email.trim(), password);
+      if (!res.ok) setAuthMsg(res.error || 'Sign-in failed.');
+      else {
+        setEmail('');
+        setPassword('');
+      }
+    } else {
+      const res = await signUpCloud(email.trim(), password);
+      if (!res.ok) setAuthMsg(res.error || 'Sign-up failed.');
+      else if (res.needsConfirm) setAuthMsg('Account created — check your email to confirm, then sign in.');
+      else {
+        setEmail('');
+        setPassword('');
+      }
+    }
+    setAuthBusy(false);
+  };
 
   return (
-    <div className="space-y-6 pb-10">
+    <div className="space-y-6 pb-10 max-w-2xl">
       <button type="button" onClick={() => setOverlay(null)} className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted hover:text-ink">
         <ArrowLeft className="w-4 h-4" /> Back
       </button>
-      <h1 className="font-display text-3xl font-bold text-ink">Sync centre</h1>
+      <div>
+        <h1 className="font-display text-3xl font-bold text-ink">Multi-device sync</h1>
+        <p className="text-xs text-muted mt-1">
+          Local-first IndexedDB storage + optional encrypted-in-transit Supabase cloud sync (RLS-locked to your account).
+        </p>
+      </div>
 
+      {/* Live status summary */}
       <div className="p-5 rounded-panel border border-line bg-surface flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="font-display text-lg font-bold text-ink">
-            {syncState === 'saved'
-              ? 'All records saved safely on this device'
-              : syncState === 'local'
-                ? 'Working offline — saved locally'
-                : syncState === 'waiting'
-                  ? 'Changes waiting to sync'
-                  : 'Needs attention'}
+            {cloudStatus === 'synced'
+              ? 'Synced across your devices'
+              : cloudStatus === 'syncing'
+                ? 'Syncing with cloud…'
+                : cloudStatus === 'conflict'
+                  ? 'Choose which version to keep'
+                  : cloudStatus === 'error'
+                    ? 'Cloud sync needs attention'
+                    : isOnline
+                      ? 'Saved locally on this device'
+                      : 'Working offline — saved locally'}
           </p>
           <p className="text-xs text-muted mt-0.5">
-            Connection: {isOnline ? 'Online' : 'Offline'} · Local-first IndexedDB storage · Last saved{' '}
-            {data.settings.lastSyncedAt ? formatTimestampLocal(data.settings.lastSyncedAt, data.settings.timezone) : 'just now'}
+            Connection: {isOnline ? 'Online' : 'Offline'}
+            {cloudLastSyncedAt ? ` · Last cloud sync ${formatTimestampLocal(cloudLastSyncedAt, data.settings.timezone)}` : ''}
+            {cloudVersion !== null ? ` · v${cloudVersion}` : ''}
           </p>
+          {cloudError && <p className="text-xs text-overdue mt-1">{cloudError}</p>}
         </div>
-        <StatusChip status={syncState === 'attention' ? 'overdue' : syncState === 'saved' ? 'paid' : 'soon'} label={syncState} />
+        <StatusChip status={syncState === 'attention' ? 'overdue' : syncState === 'saved' ? 'paid' : 'soon'} label={cloudStatus === 'disconnected' ? 'local only' : cloudStatus} />
       </div>
 
-      {data.syncQueue.length === 0 ? (
-        <p className="text-sm text-muted py-8 text-center">No pending, failed, or conflicted sync items.</p>
+      {/* Side-by-side Conflict Resolver */}
+      {cloudConflict && (
+        <div className="p-5 rounded-panel border border-sun/50 bg-sun-soft/40 space-y-4">
+          <div>
+            <h2 className="font-display text-base font-bold text-ink">Sync conflict detected</h2>
+            <p className="text-xs text-muted mt-0.5">
+              Both this device and your cloud account ({cloudConflict.deviceLabel}) have data. Choose which copy to keep:
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="p-3.5 rounded-ctrl bg-surface border border-line space-y-2">
+              <strong className="block text-ink text-sm">This device</strong>
+              <p className="text-muted">
+                {data.accounts.length} account{data.accounts.length !== 1 ? 's' : ''} · {data.loans.length} loan{data.loans.length !== 1 ? 's' : ''} · {data.creditCards.length} card{data.creditCards.length !== 1 ? 's' : ''} · {data.payments.length} payment{data.payments.length !== 1 ? 's' : ''}
+              </p>
+              <button
+                type="button"
+                onClick={() => resolveCloudConflict('keep_local')}
+                className="w-full h-9 rounded-ctrl bg-water text-white font-semibold"
+              >
+                Keep this device
+              </button>
+            </div>
+            <div className="p-3.5 rounded-ctrl bg-surface border border-line space-y-2">
+              <strong className="block text-ink text-sm">Cloud copy (v{cloudConflict.version})</strong>
+              <p className="text-muted">
+                {cloudConflict.payload.accounts?.length ?? 0} account{(cloudConflict.payload.accounts?.length ?? 0) !== 1 ? 's' : ''} · {cloudConflict.payload.loans?.length ?? 0} loan{(cloudConflict.payload.loans?.length ?? 0) !== 1 ? 's' : ''} · {cloudConflict.payload.creditCards?.length ?? 0} card{(cloudConflict.payload.creditCards?.length ?? 0) !== 1 ? 's' : ''} · {cloudConflict.payload.payments?.length ?? 0} payment{(cloudConflict.payload.payments?.length ?? 0) !== 1 ? 's' : ''}
+              </p>
+              <button
+                type="button"
+                onClick={() => resolveCloudConflict('use_cloud')}
+                className="w-full h-9 rounded-ctrl border border-water text-water font-semibold"
+              >
+                Use cloud copy
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Supabase Account Panel */}
+      {cloudUser ? (
+        <div className="p-5 rounded-panel border border-line bg-surface space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-paid">Connected</span>
+              <p className="text-sm font-semibold text-ink">{cloudUser.email}</p>
+              <p className="text-xs text-muted mt-0.5">Real-time sync active across signed-in devices.</p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => syncNow()}
+                className="h-9 px-3.5 rounded-ctrl bg-water text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${cloudStatus === 'syncing' ? 'animate-spin' : ''}`} />
+                Sync now
+              </button>
+              <button
+                type="button"
+                onClick={() => signOutCloud()}
+                className="h-9 px-3 rounded-ctrl border border-line bg-surface text-xs font-semibold text-muted hover:text-overdue"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        </div>
       ) : (
+        <form onSubmit={handleAuth} className="p-5 rounded-panel border border-line bg-surface space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-bold text-ink">
+              {authMode === 'signin' ? 'Sign in to sync' : 'Create sync account'}
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode((m) => (m === 'signin' ? 'signup' : 'signin'));
+                setAuthMsg('');
+              }}
+              className="text-xs font-semibold text-water underline underline-offset-2"
+            >
+              {authMode === 'signin' ? 'Need an account?' : 'Already have an account?'}
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Email address"
+              className="h-11 px-3 rounded-ctrl border border-line bg-elevated text-sm text-ink"
+            />
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Password (6+ chars)"
+              className="h-11 px-3 rounded-ctrl border border-line bg-elevated text-sm text-ink"
+            />
+          </div>
+          {authMsg && <p className="text-xs text-sun-ink font-medium">{authMsg}</p>}
+          <button
+            type="submit"
+            disabled={authBusy}
+            className="h-11 px-5 rounded-ctrl bg-water text-white text-sm font-semibold disabled:opacity-50"
+          >
+            {authBusy ? 'Working…' : authMode === 'signin' ? 'Sign in & sync' : 'Create account'}
+          </button>
+          <p className="text-[11px] text-muted">
+            Your data stays protected by Postgres Row-Level Security (`auth.uid() = user_id`). Works offline anytime.
+          </p>
+        </form>
+      )}
+
+      {data.syncQueue.length > 0 && (
         <div className="space-y-3">
           {data.syncQueue.map((item) => (
             <div key={item.id} className="p-4 rounded-panel border border-line bg-surface flex items-center justify-between gap-3">
