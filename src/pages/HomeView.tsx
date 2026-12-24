@@ -16,6 +16,7 @@ import {
   calculateDebtSummary,
   calculateMonthlyCashFlow,
   calculateRunway,
+  getLiquidCashBalance,
   getModuleVisibility,
   getTotalBankBalance,
 } from '../lib/finance/engine';
@@ -52,6 +53,8 @@ export const HomeView: React.FC = () => {
   );
   const debtSummary = useMemo(() => calculateDebtSummary(data, today), [data, today]);
   const bankTotal = useMemo(() => getTotalBankBalance(data.accounts), [data.accounts]);
+  const liquidCash = useMemo(() => getLiquidCashBalance(data.accounts), [data.accounts]);
+  const hasReserves = useMemo(() => data.accounts.some((a) => !a.isArchived && a.type === 'deposit'), [data.accounts]);
   const thisMonthCf = useMemo(() => calculateMonthlyCashFlow(data, monthKey(today)), [data, today]);
   const meltBase = useMemo(() => buildMeltSeries(data.loans, data.payments, today, undefined, 36), [data, today]);
 
@@ -67,7 +70,7 @@ export const HomeView: React.FC = () => {
     const mustHaveTotal = addMoney(...items.map((i) => i.remainingAmount));
     const income15 = buildExpectedIncomeEvents(data.recurring, today, end15);
     const incomeTotal = addMoney(...income15.map((i) => i.amount));
-    const net15 = subMoney(addMoney(bankTotal, incomeTotal), mustHaveTotal);
+    const net15 = subMoney(addMoney(liquidCash, incomeTotal), mustHaveTotal);
     return {
       endDate: end15,
       items,
@@ -76,20 +79,20 @@ export const HomeView: React.FC = () => {
       net15,
       isCovered: D(net15).gte(0),
     };
-  }, [data, today, bankTotal]);
+  }, [data, today, liquidCash]);
 
   // Build up to 5 upcoming/overdue dues with running cash-after for the Cash Trail
   const nextTrail = useMemo(() => {
     const dues = buildDueItems(data, addDays(today, -31), addDays(today, 45), today)
       .filter((d) => d.status !== 'paid')
       .slice(0, 5);
-    let running = D(bankTotal);
-    const maxRef = Math.max(1, D(bankTotal).toNumber());
+    let running = D(liquidCash);
+    const maxRef = Math.max(1, D(liquidCash).toNumber());
     return dues.map((item) => {
       running = running.minus(D(item.remainingAmount));
       return { item, cashAfter: running.toFixed(2), maxRef };
     });
-  }, [data, today, bankTotal]);
+  }, [data, today, liquidCash]);
 
   const widgets = useMemo(
     () => [...(data.settings.widgets ?? [])].sort((a, b) => a.order - b.order),
@@ -238,7 +241,7 @@ export const HomeView: React.FC = () => {
                 <h2 className="font-display text-3xl sm:text-4xl font-bold leading-[1.08] tracking-tight text-ink">
                   {!vis.hasDue ? (
                     <>
-                      {formatMoney(bankTotal, { currency, locale, privacy })} on hand.
+                      {formatMoney(liquidCash, { currency, locale, privacy })} on hand.
                     </>
                   ) : runway.isCovered ? (
                     <>
@@ -268,9 +271,9 @@ export const HomeView: React.FC = () => {
               {/* Quiet hairline summary metrics */}
               <div className="border-t border-line pt-3.5 grid grid-cols-2 gap-4 text-sm">
                 <div>
-                  <span className="block text-xs text-muted">Cash now</span>
+                  <span className="block text-xs text-muted">{hasReserves ? 'Spendable cash' : 'Cash now'}</span>
                   <span className="font-semibold text-ink tabular-nums text-lg">
-                    <MoneyText value={bankTotal} currency={currency} locale={locale} privacy={privacy} />
+                    <MoneyText value={liquidCash} currency={currency} locale={locale} privacy={privacy} />
                   </span>
                 </div>
                 {vis.hasDue && (
@@ -370,7 +373,7 @@ export const HomeView: React.FC = () => {
               </div>
             </div>
             <div className="text-xs text-muted tabular-nums">
-              Cash now {formatMoney(bankTotal, { currency, locale, privacy })}
+              {hasReserves ? 'Spendable' : 'Cash now'} {formatMoney(liquidCash, { currency, locale, privacy })}
               {D(next15.incomeTotal).gt(0) && (
                 <span className="text-paid font-medium">
                   {' '}+ {formatMoney(next15.incomeTotal, { currency, locale, privacy })} income
@@ -417,7 +420,7 @@ export const HomeView: React.FC = () => {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
             {vis.hasAccounts && (
               <button type="button" onClick={() => setTab('money')} className="text-left group">
-                <span className="block text-xs text-muted mb-1">Bank &amp; cash</span>
+                <span className="block text-xs text-muted mb-1">{hasReserves ? 'Total assets (incl. FD/PF)' : 'Bank & cash'}</span>
                 <span className="font-display text-2xl font-bold text-ink group-hover:text-water transition tabular-nums">
                   <MoneyText value={bankTotal} currency={currency} locale={locale} privacy={privacy} />
                 </span>

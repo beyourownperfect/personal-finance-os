@@ -655,6 +655,14 @@ export function getTotalBankBalance(accounts: Account[]): string {
 }
 
 /**
+ * Spendable liquid cash only — excludes locked/reserve deposit accounts (e.g. FD, EPFO)
+ * so Waterline Runway and Next 15 Days never suggest spending emergency savings.
+ */
+export function getLiquidCashBalance(accounts: Account[]): string {
+  return addMoney(...accounts.filter((a) => !a.isArchived && a.type !== 'deposit').map((a) => a.balance));
+}
+
+/**
  * Calculates the Waterline Runway: cash stepping down at each due payment
  * and rising at each expected income.
  */
@@ -667,7 +675,7 @@ export function calculateRunway(
     useNextPayDate?: boolean;
   }
 ): RunwaySummary {
-  const currentCash = getTotalBankBalance(data.accounts);
+  const currentCash = getLiquidCashBalance(data.accounts);
   const futureEnd = addDays(today, horizonDays);
 
   // Determine headline window: through next confirmed pay date if requested & within 45d, else horizonDays

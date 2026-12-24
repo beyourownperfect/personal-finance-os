@@ -9,7 +9,9 @@ import {
   calculateRunway,
   findPossibleDuplicatePayment,
   getCreditCardMetrics,
+  getLiquidCashBalance,
   getModuleVisibility,
+  getTotalBankBalance,
   projectLoan,
 } from './engine';
 import { addMoney, formatIndianDigits, formatMoney, subMoney } from './money';
@@ -497,5 +499,15 @@ describe('Waterline Runway, Shortfalls, Duplicates & Adaptive Visibility', () =>
     expect(paydayForMonth('2027-02', 28)).toBe('2027-02-26'); // Feb 28 2027 is Sunday
     expect(paydayForMonth('2026-11', 28)).toBe('2026-11-27'); // Nov 28 2026 is Saturday
     expect(paydayForMonth('2026-12', 28)).toBe('2026-12-28'); // Dec 28 2026 is Monday
+  });
+
+  it('excludes deposit reserves (FD/EPFO) from spendable cash while keeping them in total assets', () => {
+    const accounts = [
+      { id: 's', name: 'Kotak', bankName: 'Kotak', type: 'salary' as const, balance: '2817', currency: 'INR' as const, lastUpdatedAt: '', createdAt: '' },
+      { id: 'fd', name: 'FD', bankName: 'FD', type: 'deposit' as const, balance: '100000', currency: 'INR' as const, lastUpdatedAt: '', createdAt: '' },
+      { id: 'pf', name: 'EPFO', bankName: 'EPFO', type: 'deposit' as const, balance: '52794', currency: 'INR' as const, lastUpdatedAt: '', createdAt: '' },
+    ];
+    expect(getLiquidCashBalance(accounts)).toBe('2817.00');
+    expect(getTotalBankBalance(accounts)).toBe('155611.00');
   });
 });
