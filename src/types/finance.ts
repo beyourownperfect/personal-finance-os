@@ -253,6 +253,7 @@ export interface SyncItem {
 export type WidgetId =
   | 'arrange'
   | 'waterline'
+  | 'next_15_days'
   | 'next_payments'
   | 'position'
   | 'debt_trend'

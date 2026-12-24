@@ -351,7 +351,7 @@ export const HomeView: React.FC = () => {
       )}
 
       {/* NEXT 15 DAYS — MONEY ABSOLUTELY NEEDED */}
-      {vis.hasDue && (
+      {isVisible('next_15_days') && vis.hasDue && (
         <section className="p-4 sm:p-5 rounded-panel border border-line bg-surface space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-3">
             <div>

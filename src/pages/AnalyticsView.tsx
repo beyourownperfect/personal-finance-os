@@ -256,6 +256,7 @@ export const AnalyticsView: React.FC = () => {
                   <th className="p-2.5">Month</th>
                   <th className="p-2.5 text-right">Loans</th>
                   <th className="p-2.5 text-right">Cards</th>
+                  <th className="p-2.5 text-right">Pay later / Bills</th>
                   <th className="p-2.5 text-right">Total</th>
                 </tr>
               </thead>
@@ -265,6 +266,7 @@ export const AnalyticsView: React.FC = () => {
                     <td className="p-2.5">{formatMonthYear(m.ym)}</td>
                     <td className="p-2.5 text-right">{formatMoney(m.loanAmt, { currency, locale, privacy })}</td>
                     <td className="p-2.5 text-right">{formatMoney(m.cardAmt, { currency, locale, privacy })}</td>
+                    <td className="p-2.5 text-right">{formatMoney(m.otherAmt, { currency, locale, privacy })}</td>
                     <td className="p-2.5 text-right font-semibold">{formatMoney(m.total, { currency, locale, privacy })}</td>
                   </tr>
                 ))}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { paydayForMonth } from '../dates';
 import {
   buildDueItems,
   buildForecast,
@@ -465,5 +466,36 @@ describe('Waterline Runway, Shortfalls, Duplicates & Adaptive Visibility', () =>
     const rows = buildForecast(data, '2026-12-24', 3);
     expect(rows).toHaveLength(3);
     expect(rows[1].income).toBe('80000.00');
+  });
+
+  it('respects future loan startDate and solves implied rate to match remainingInstalments', () => {
+    const loan: Loan = {
+      id: 'cred',
+      name: 'Consolidation Loan',
+      lender: 'CASH BY CRED',
+      originalPrincipal: '120000',
+      currentOutstanding: '120000',
+      interestMethod: 'reducing',
+      startDate: '2027-01-03',
+      emiAmount: '5029',
+      emiDueDay: 3,
+      totalTenureMonths: 36,
+      remainingInstalments: 36,
+      status: 'active',
+      scheduleConfirmed: true,
+      currency: 'INR',
+      createdAt: '2026-11-30T00:00:00Z',
+      updatedAt: '2026-12-24T00:00:00Z',
+    };
+    const proj = projectLoan(loan, [], '2026-12-25');
+    expect(proj.schedule[0].dueDate).toBe('2027-01-03');
+    expect(proj.remainingMonths).toBe(36);
+    expect(proj.estimatedInterestRemaining).not.toBeNull();
+  });
+
+  it('shifts weekend 28th payday to the preceding Friday', () => {
+    expect(paydayForMonth('2027-02', 28)).toBe('2027-02-26'); // Feb 28 2027 is Sunday
+    expect(paydayForMonth('2026-11', 28)).toBe('2026-11-27'); // Nov 28 2026 is Saturday
+    expect(paydayForMonth('2026-12', 28)).toBe('2026-12-28'); // Dec 28 2026 is Monday
   });
 });

@@ -9,10 +9,11 @@ const MIRROR_KEY = 'pfos_state_mirror_v6';
 export const DEFAULT_WIDGETS: DashboardWidgetConfig[] = [
   { id: 'arrange', label: 'To arrange headline', visible: true, order: 0, span: 'compact' },
   { id: 'waterline', label: 'Waterline runway', visible: true, order: 1, span: 'wide' },
-  { id: 'next_payments', label: 'Next payments (cash trail)', visible: true, order: 2, span: 'compact' },
-  { id: 'payoff_horizon', label: 'Debt melt & payoff horizon', visible: true, order: 3, span: 'wide' },
-  { id: 'position', label: 'Financial position strip', visible: true, order: 4, span: 'wide' },
-  { id: 'this_month', label: 'This month summary', visible: true, order: 5, span: 'wide' },
+  { id: 'next_15_days', label: 'Next 15 days summary', visible: true, order: 2, span: 'wide' },
+  { id: 'next_payments', label: 'Next payments (cash trail)', visible: true, order: 3, span: 'compact' },
+  { id: 'payoff_horizon', label: 'Debt melt & payoff horizon', visible: true, order: 4, span: 'wide' },
+  { id: 'position', label: 'Financial position strip', visible: true, order: 5, span: 'wide' },
+  { id: 'this_month', label: 'This month summary', visible: true, order: 6, span: 'wide' },
 ];
 
 export function createEmptyAppData(): AppData {

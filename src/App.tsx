@@ -257,11 +257,11 @@ const AppShell: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col">
-      {/* Data baseline notice banner */}
+      {/* Sample data notice banner (shown only when explicitly exploring demo records) */}
       {data.settings.isSampleData && !data.settings.sampleBannerDismissed && (
         <div className="bg-deep text-white text-xs px-4 py-2 flex flex-wrap items-center justify-between gap-2 no-print">
           <span>
-            <strong>Sample data mode:</strong> Exploring Personal Finance OS with realistic INR demo records.
+            <strong>Sample data mode:</strong> Exploring Personal Finance OS with demo records.
           </span>
           <div className="flex items-center gap-3">
             <button
@@ -282,21 +282,6 @@ const AppShell: React.FC = () => {
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
-        </div>
-      )}
-      {!data.settings.isSampleData && data.version >= 6 && !data.settings.sampleBannerDismissed && (
-        <div className="bg-deep text-white text-xs px-4 py-2 flex flex-wrap items-center justify-between gap-2 no-print">
-          <span>
-            <strong>Day Zero: 28 Dec 2026</strong> — Clean slate for 2027 analytics. Full 2026 payments &amp; closed loans are archived in <code>archives/2026-BASELINE-SUMMARY.md</code>.
-          </span>
-          <button
-            type="button"
-            onClick={() => updateSettings({ sampleBannerDismissed: true })}
-            aria-label="Dismiss banner"
-            className="opacity-80 hover:opacity-100 shrink-0"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
         </div>
       )}
 
