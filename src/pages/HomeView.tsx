@@ -11,6 +11,7 @@ import {
 import { useFinance } from '../context/FinanceContext';
 import {
   buildDueItems,
+  buildExpectedIncomeEvents,
   buildMeltSeries,
   calculateDebtSummary,
   calculateMonthlyCashFlow,
@@ -19,7 +20,7 @@ import {
   getTotalBankBalance,
 } from '../lib/finance/engine';
 import { addDays, formatFullMonthYear, formatMonthYear, formatShortDate, monthKey } from '../lib/dates';
-import { D, formatMoney, subMoney } from '../lib/finance/money';
+import { addMoney, D, formatMoney, subMoney } from '../lib/finance/money';
 import { Waterline } from '../components/charts/Waterline';
 import { MeltChart } from '../components/charts/MeltChart';
 import { CashTrailRow, PayoffHorizon } from '../components/charts/Visuals';
@@ -58,6 +59,24 @@ export const HomeView: React.FC = () => {
     () => (vis.hasAccounts && vis.hasDebts ? subMoney(bankTotal, debtSummary.totalOutstanding) : null),
     [vis.hasAccounts, vis.hasDebts, bankTotal, debtSummary.totalOutstanding]
   );
+
+  // Dedicated Next 15 Days summary ("what money do I absolutely need in the next 15 days?")
+  const next15 = useMemo(() => {
+    const end15 = addDays(today, 15);
+    const items = buildDueItems(data, addDays(today, -31), end15, today).filter((d) => d.status !== 'paid');
+    const mustHaveTotal = addMoney(...items.map((i) => i.remainingAmount));
+    const income15 = buildExpectedIncomeEvents(data.recurring, today, end15);
+    const incomeTotal = addMoney(...income15.map((i) => i.amount));
+    const net15 = subMoney(addMoney(bankTotal, incomeTotal), mustHaveTotal);
+    return {
+      endDate: end15,
+      items,
+      mustHaveTotal,
+      incomeTotal,
+      net15,
+      isCovered: D(net15).gte(0),
+    };
+  }, [data, today, bankTotal]);
 
   // Build up to 5 upcoming/overdue dues with running cash-after for the Cash Trail
   const nextTrail = useMemo(() => {
@@ -329,6 +348,67 @@ export const HomeView: React.FC = () => {
             </section>
           )}
         </div>
+      )}
+
+      {/* NEXT 15 DAYS — MONEY ABSOLUTELY NEEDED */}
+      {vis.hasDue && (
+        <section className="p-4 sm:p-5 rounded-panel border border-line bg-surface space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-water">
+                Next 15 days ({formatShortDate(today)} → {formatShortDate(next15.endDate)})
+              </span>
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mt-0.5">
+                <h3 className="font-display text-xl sm:text-2xl font-bold text-ink tabular-nums">
+                  {formatMoney(next15.mustHaveTotal, { currency, locale, privacy })} needed
+                </h3>
+                <span className={`text-xs font-semibold tabular-nums ${next15.isCovered ? 'text-paid' : 'text-overdue'}`}>
+                  {next15.isCovered
+                    ? `Covered (≈ ${formatMoney(next15.net15, { currency, locale, privacy })} left after 15d)`
+                    : `Short by ${formatMoney(D(next15.net15).abs(), { currency, locale, privacy })}`}
+                </span>
+              </div>
+            </div>
+            <div className="text-xs text-muted tabular-nums">
+              Cash now {formatMoney(bankTotal, { currency, locale, privacy })}
+              {D(next15.incomeTotal).gt(0) && (
+                <span className="text-paid font-medium">
+                  {' '}+ {formatMoney(next15.incomeTotal, { currency, locale, privacy })} income
+                </span>
+              )}
+            </div>
+          </div>
+
+          {next15.items.length === 0 ? (
+            <p className="text-xs text-paid font-medium">Nothing unpaid due in the next 15 days.</p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-1">
+              {next15.items.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-ctrl bg-elevated border border-line text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className="font-semibold text-ink block truncate">{item.name}</span>
+                    <span className="text-[11px] text-muted">{formatShortDate(item.dueDate)}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-bold text-ink tabular-nums">
+                      {formatMoney(item.remainingAmount, { currency, locale, privacy })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openRecordPayment({ dueItem: item })}
+                      className="px-2 py-1 rounded bg-water text-white text-[11px] font-semibold hover:opacity-90"
+                    >
+                      Pay
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {/* POSITION STRIP (hairline ledger, no card grid clutter) */}
